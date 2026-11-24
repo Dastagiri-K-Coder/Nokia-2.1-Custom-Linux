@@ -1,0 +1,103 @@
+Tether-booting (`fastboot boot`) through `lk2nd` is the safest way to test without bricking—because the image only loads into RAM, holding the Power button wipes it and returns you safely to stock Android.
+
+A **lit black screen (backlight ON, no pixels)** happens because Nokia's bootloader powers on the backlight during startup, and then mainline Linux either fails to match and initialize your display panel driver (blanking the pixel pipeline while leaving the backlight powered) or stalls in `initramfs` before a graphical UI ever starts.
+
+> ⚠️ **WARNING: Dual-Booting & the `system` Partition**
+> Nura's `initramfs` searches raw block partitions labeled `pmOS_root`—it **cannot** mount a `nura-linux_rootfs.img` file sitting inside Android 10's `system` folder. Conversely, flashing the image *raw* onto `system` overwrites Android 10. To keep Android 10 completely safe while testing, install the Nura rootfs onto a **microSD card** instead.
+
+Follow these steps in order to pinpoint and fix the blank display:
+
+### 1. Confirm How Far Linux Booted Over USB
+Because you cannot see the screen, use USB networking to check whether Nura actually reached the OS or stalled inside `initramfs`.
+
+1. Tether-boot your Nura `boot.img` from `lk2nd` and wait 20–30 seconds with USB connected.
+2. On your PC, check for a new USB Ethernet interface (`172.16.42.2`):
+   ```bash
+   ip a | grep 172.16.42
+   ```
+3. Test both early-boot and full-OS shells:
+   ```bash
+   # If stuck in initramfs (e.g., rootfs not found on system partition)
+   telnet 172.16.42.1
+
+   # If fully booted into Nura Linux
+   ssh your_username@172.16.42.1
+   ```
+
+*Verification:* You get a live shell prompt. Landing in `ssh` proves the rootfs mounted cleanly and this is purely a display issue; landing in `telnet` (with a "rootfs not found" message) means the OS never mounted your `nura-linux_rootfs.img`.
+
+---
+
+### 2. Inspect Live Display Errors in `dmesg`
+Once inside `ssh` (or `telnet`), read the kernel's display and DRM logs to find the exact reason pixels aren't rendering:
+
+```bash
+dmesg | grep -iE "dsi|drm|msm|panel|simple|fb"
+ls /dev/dri /sys/class/drm
+```
+
+Look for these three common causes:
+* **`deferred probe` or missing `card0-DSI-1`:** `lk2nd` did not pass a matching panel compatible string to Linux, so the mainline kernel never selected a panel driver.
+* **Panel driver missing from early boot:** The panel driver was compiled as a loadable module (`=m`) instead of built-in (`=y`) or wasn't packed into `initramfs`.
+* **DSI timeout / `vdda` or reset errors:** A regulator voltage or `reset-gpios` polarity in your Linux `.dts` doesn't match the Nokia 2.1 motherboard.
+
+*Verification:* The `dmesg` log explicitly identifies whether `drm/msm` failed to find the panel, failed a DSI/GPIO call, or never probed at all.
+
+---
+
+### 3. Quickest Display Fix: Test `simple-framebuffer` First
+Before debugging MIPI DSI timings, confirm that Linux can draw to the screen using the framebuffer that `lk2nd` already initialized.
+
+1. Check your Nokia 2.1's `lk2nd` screen (or stock `.dts` `cont_splash_mem` node) for the exact framebuffer memory address and resolution (720x1280 on Nokia 2.1).
+2. In your mainline Linux `arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts`, temporarily disable `mdss` (so `drm/msm` does not wipe the bootloader's display controller) and add a `simple-framebuffer` node using your phone's splash address:
+   ```dts
+   &mdss {
+       status = "disabled";
+   };
+
+   chosen {
+       framebuffer0: framebuffer@83200000 {
+           compatible = "simple-framebuffer";
+           reg = <0x0 0x83200000 0x0 (720 * 1280 * 3)>;
+           width = <720>;
+           height = <1280>;
+           stride = <(720 * 3)>;
+           format = "r8g8b8";
+       };
+   };
+   ```
+   *(Replace `0x83200000` with your exact `cont_splash_mem` base address from your Nokia 2.1 stock `.dts`.)*
+3. Recompile the `.dtb` / `boot.img` and tether-boot it again.
+
+*Verification:* Linux console text or the Nura splash/UI renders visibly on the screen, confirming your boot image and display hardware are healthy.
+
+---
+
+### 4. Fix Native Display (`drm/msm` + `lk2nd` Panel Matching)
+Once you want full 3D acceleration and proper screen sleep/wake instead of `simple-framebuffer`, re-enable `&mdss` and check these three exact mismatches that cause a lit-black screen on `qcom-msm89x7`:
+
+1. **Match the `lk2nd` panel compatible string:** Look at the `PANEL:` string displayed on your `lk2nd` Fastboot screen. Ensure your `lk2nd` board `.dts` maps that exact string to the **same** `compatible` value used in your Linux kernel's `msm8917-nokia-e2m.dts` panel node—without this exact match, mainline Linux boots to a black screen.
+2. **Check `reset-gpios` polarity:** Compare the panel `reset-gpios` flag (`GPIO_ACTIVE_LOW` vs `GPIO_ACTIVE_HIGH`) against your decompiled Nokia 2.1 stock `.dts`. Inverted polarity holds the LCD panel permanently in hardware reset while the backlight stays on.
+3. **Compile the panel driver directly into the kernel or `initramfs`:** Verify your generated panel driver is enabled in your kernel config (`CONFIG_DRM_PANEL_...=y` or included in `modules-initfs`) so `drm/msm` binds immediately at boot.
+
+*Verification:* After tether-booting, `cat /sys/class/drm/card0-DSI-1/status` outputs `connected` over SSH, and the screen displays graphics instead of a lit black panel.
+
+---
+
+### 5. Move Rootfs to a microSD Card (If Step 1 Landed in Telnet)
+If Step 1 showed Nura couldn't find `pmOS_root` because `nura-linux_rootfs.img` is sitting inside Android's `system` partition, move the rootfs onto a microSD card so you can cleanly dual-boot without touching Android 10:
+
+```bash
+# Replace /dev/sdX carefully with your microSD card device on your PC
+pmbootstrap install --no-fde --sdcard=/dev/sdX
+```
+
+Insert the microSD card into the Nokia 2.1, boot into `lk2nd`, and tether-boot your Nura `boot.img` again.
+
+*Verification:* `ssh your_username@172.16.42.1` connects cleanly, and running `lsblk` shows `/` mounted on `mmcblk1p2` (your microSD card) while Android 10 remains intact on internal storage.
+
+<ElicitationsGroup message="Share what you see when you test these steps:">
+  <Elicitation label="No USB network" query="I tether-booted Nura, but no USB network interface appears on my PC."/>
+  <Elicitation label="Read my dmesg logs" query="I captured the dmesg display logs over SSH. Can you help me diagnose them?"/>
+  <Elicitation label="Find splash address" query="How do I find the exact framebuffer splash address in my Nokia 2.1 stock DTS?"/>
+</ElicitationsGroup>

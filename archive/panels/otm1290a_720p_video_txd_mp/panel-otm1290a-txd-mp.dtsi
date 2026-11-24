@@ -1,0 +1,22 @@
+&mdss_dsi0 {
+	panel@0 {
+		compatible = "mdss,otm1290a-txd-mp";
+		reg = <0>;
+
+		backlight = <&backlight>;
+		vdd-supply = <&...>;
+		vddio-supply = <&...>;
+		reset-gpios = <&msmgpio XY GPIO_ACTIVE_LOW>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};

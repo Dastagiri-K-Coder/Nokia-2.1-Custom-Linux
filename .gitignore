@@ -1,0 +1,34 @@
+# Nokia 2.1 Custom Linux .gitignore
+
+# Stock backup folder (per explicit user instruction)
+backup/
+
+# Rootfs chroot and large prebuilt disk images (>100MB rejected by GitHub)
+*.img
+nura-build/output/*.img
+nura-build/rootfs/
+
+# Build artifacts & compiled objects
+*.o
+*.ko
+*.mod
+*.mod.c
+*.dtb
+lk2nd/build-*/
+build-*/
+*.cmd
+.tmp_*
+modules.order
+Module.symvers
+
+# Python virtual environment & cache
+tools/venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Editor & temporary files
+*.swp
+*~
+*.log
+.DS_Store
