@@ -1,0 +1,251 @@
+**No, it cannot read your personal files without your lock screen PIN, pattern, or password.** Even though `fastboot boot` gives the temporary kernel or recovery full hardware and root privileges, modern Android's encryption prevents anyone—including the root user—from reading your personal data while the device is locked.
+
+Three distinct security mechanisms protect your data in this scenario:
+
+### 1. File-Based Encryption (FBE) Blocks File Access
+
+When a device boots via `fastboot boot`, it starts in the **Before First Unlock (BFU)** state. On all modern Android versions (Android 10 and newer, and most devices since Android 7), user data is split into two zones:
+
+* **Credential-Encrypted (CE) Storage:** This holds almost everything you care about—photos, downloads, messages, app data, and account tokens. The decryption keys are sealed inside the phone's secure hardware chip (TEE or StrongBox) and cannot be unwrapped without your lock screen PIN, pattern, or password. If someone boots a Magisk-patched kernel or TWRP without your PIN and browses `/data`, they will only see scrambled filenames and unreadable encrypted data.
+* **Device-Encrypted (DE) Storage:** A tiny subset of data needed before you unlock the phone (such as alarm schedules, ringtones, and basic accessibility settings) is decrypted at boot using hardware keys alone, so a temporary boot image *can* read those specific system settings.
+
+*(Note: The only exception is on very old devices running Android 6.0 or earlier where encryption was disabled by default—on those legacy phones, `fastboot boot` could read `/data` freely.)*
+
+### 2. The Bootloader Lock Prerequisite
+
+You can only run `fastboot boot` if the phone's **bootloader is already unlocked**.
+
+* If the bootloader is **locked**, the phone completely rejects the `fastboot boot` command.
+* If someone unlocks the bootloader first so they can use `fastboot boot`, Android's security architecture forces an immediate, mandatory factory reset that wipes `/data` and permanently destroys the encryption keys.
+
+### 3. What a Temporary Boot *Can* Still Do While Locked
+
+Even without your lock screen credential, a temporary root image or custom recovery still has raw, block-level access to the internal flash storage. While it **cannot read or extract** your encrypted files, it **can wipe, format, or corrupt** the `/data` partition, or modify unencrypted partitions like `/boot` and `/system` (though modifying `/system` will trigger Android Verified Boot warnings on the next normal reboot).
+
+If the user enters their lock screen PIN while that temporary rooted OS or recovery is running, the phone transitions to the **After First Unlock (AFU)** state—at that exact moment, the decryption keys are loaded into RAM, and the temporary boot environment gains full access to all user files.
+
+
+You **do not** load the Nura Linux (formerly postmarketOS) `rootfs` into RAM or into your remaining 1.2 GB of internal storage.
+
+When you run `fastboot boot`, only the tiny **`boot.img`** (the Linux kernel + `initramfs`, usually 15–30 MB) is sent over USB into the phone's RAM. Once that `initramfs` boots in RAM, it scans external storage or USB networking to find and mount the actual `rootfs` (`pmos_root`)—leaving your Nokia 2.1's 8 GB internal eMMC (and Android) completely untouched.
+
+Because the Nokia 2.1 has **1 GB RAM** and only **1.2 GB free internal space**, you have two ways to supply the `rootfs` without wiping Android:
+
+---
+
+### Method 1: Load the Rootfs onto a microSD Card (Recommended)
+
+The Nokia 2.1 has a dedicated microSD card slot, and the Qualcomm `MSM8917` (Snapdragon 425) kernel supports SD card storage. You write the `rootfs` to the SD card on your PC *before* running `fastboot boot`.
+
+1. **Identify your microSD card on your PC:** Insert a microSD card (4 GB or larger) into your PC and run `lsblk` to find its device name (for example, `/dev/sdb` or `/dev/mmcblk0`—use the whole disk name, not a partition number like `sdb1`).
+* *Verification:* `lsblk` lists the card with its exact capacity and no mounted partitions.
+
+
+2. **Build and write the Nura rootfs to the SD card:** Run `pmbootstrap` to generate the system and flash the `rootfs` directly onto the card:
+```bash
+pmbootstrap install --sdcard=/dev/sdX
+
+```
+
+
+*(Replace `/dev/sdX` with your actual SD card path. This formats the SD card into a `pmos_boot` and `pmos_root` partition layout.)*
+* *Verification:* `lsblk` now shows two partitions on the SD card (`sdX1` and `sdX2`).
+
+
+3. **Insert the SD card and enter Fastboot mode:** Put the microSD card into your Nokia 2.1, power it off, and boot into Download/Fastboot mode (`Power + Volume Down` while connected to USB, or `adb reboot bootloader`).
+* *Verification:* Running `fastboot devices` on your PC returns your phone's serial number.
+
+
+4. **Temporarily boot the kernel into RAM:** Send *only* the `boot.img` to the phone's RAM without flashing internal partitions:
+```bash
+pmbootstrap flasher boot
+
+```
+
+
+*(Alternatively, run `pmbootstrap export` and then `fastboot boot /tmp/postmarketOS-export/boot.img`.)*
+* *Verification:* The `initramfs` in RAM automatically detects the `pmos_root` partition on `/dev/mmcblk1p2` (the SD card) and boots into Nura Linux. You can confirm via USB SSH (`ssh user@172.16.42.1`) by running `df -h /`.
+
+
+
+---
+
+### Method 2: Netboot the Rootfs Over USB from Your PC (No SD Card Needed)
+
+If you do not have a microSD card, Nura's `initramfs` can mount the `rootfs` directly from your PC's hard drive over the USB cable using Network Block Device (NBD). Nothing is written to the phone's 8 GB storage.
+
+1. **Confirm your kernel supports Netboot:** Check the kernel configuration in `pmbootstrap`:
+```bash
+pmbootstrap kconfig check --categories netboot
+
+```
+
+
+* *Verification:* The command outputs that all required netboot kernel options are enabled.
+
+
+2. **Build a non-sparse rootfs image on your PC:** Generate the `rootfs` image locally without Android sparse formatting:
+```bash
+pmbootstrap --extra-space 1000 install --no-sparse
+
+```
+
+
+* *Verification:* An `.img` file is created inside `~/.local/var/pmbootstrap/images_netboot/`.
+
+
+3. **Add the netboot hook to `boot.img`:** Tell the `initramfs` to look for the `rootfs` over USB instead of internal flash:
+```bash
+pmbootstrap initfs hook_add netboot
+
+```
+
+
+* *Verification:* `mkinitfs` completes without errors and regenerates `boot.img`.
+
+
+4. **Open firewall port 9999 and start the Netboot server:** Allow TCP port `9999` on your PC's firewall (e.g., `sudo ufw allow 9999/tcp`) and start serving the `rootfs`:
+```bash
+pmbootstrap netboot serve
+
+```
+
+
+* *Verification:* The terminal prints that the netboot server is listening on port `9999`.
+
+
+5. **Boot the `boot.img` via Fastboot:** In a second terminal window, with the Nokia 2.1 in Fastboot mode, run:
+```bash
+pmbootstrap flasher boot
+
+```
+
+
+* *Verification:* Once the kernel initializes USB networking (`172.16.42.1`), the first terminal logs a connection from the phone and streams the `rootfs` over USB.
+
+
+
+---
+
+### Key Hardware Caveats for the Nokia 2.1 (`MSM8917`)
+
+* **1 GB RAM Limit:** When running `pmbootstrap init`, choose a lightweight interface like **Sxmo**, **Xfce4**, or **Phosh** rather than heavy desktop environments. Nura automatically configures **ZRAM** compressed swap in RAM, which prevents out-of-memory crashes on 1 GB devices.
+* **Unlocked Bootloader Required:** Nokia's bootloader completely blocks `fastboot boot` unless the bootloader is already unlocked.
+* **Device Tree / Port Status:** The Nokia 2.1 (`nokia-e2m`, Snapdragon 425 / `MSM8917`) falls under Nura's generic **`qcom-msm89x7`** (`linux-postmarketos-qcom-msm89x7`) port. Because it is not a pre-packaged device target out of the box, you will need a matching Device Tree Blob (`.dtb`) appended to your kernel for the display panel and touchscreen to light up—otherwise, the system will still boot and be accessible over USB SSH (`172.16.42.1`) even if the screen stays black.
+
+
+
+
+
+
+
+
+
+Information 2:-
+**Yes, you can reboot straight back into Fastboot mode from inside Nura Linux** over your USB SSH connection, so you do not have to keep pressing your Nokia 2.1's physical Power and Volume buttons.
+
+Because Nura Linux (postmarketOS) uses BusyBox/OpenRC by default on lightweight builds, the standard `reboot bootloader` command sometimes ignores the `bootloader` argument and reboots normally into Android. Follow these steps in order—if the standard command boots into Android, use the direct kernel syscall in Step 3 to force Fastboot mode:
+
+1. **Connect to your phone over USB SSH from your PC:**
+```bash
+ssh user@172.16.42.1
+
+```
+
+
+*(Replace `user` with the username you configured during `pmbootstrap init`.)*
+* *Verification:* Your terminal prompt switches to your phone's Nura Linux shell.
+
+
+2. **Run the standard bootloader reboot command:**
+```bash
+sync && doas reboot bootloader
+
+```
+
+
+*(Use `sudo` instead of `doas` if you installed `sudo`.)*
+* *Verification:* Your SSH connection drops immediately, and running `fastboot devices` on your PC after 5–10 seconds lists your Nokia 2.1's serial number.
+
+
+3. **If it reboots into Android instead, trigger the kernel's `reboot-mode` driver directly:**
+On Qualcomm `MSM8917` devices, the kernel writes a bootloader flag into the Power-On (`PON`) hardware registers only when the `LINUX_REBOOT_CMD_RESTART2` syscall explicitly receives `"bootloader"`. Run this one-line Python command inside your Nura Linux SSH session:
+```bash
+sync && doas python3 -c 'import ctypes; u = ctypes.c_ulong; ctypes.CDLL(None).syscall(u(142), u(0xfee1dead), u(672274793), u(0xA1B2C3D4), b"bootloader")'
+
+```
+
+
+*(If `python3` is not installed yet, run `doas apk add python3` once while connected over USB.)*
+* *Verification:* The phone restarts directly into the Fastboot screen without touching any hardware buttons, and `fastboot devices` detects it on your PC.
+
+
+
+Information 3:-
+**Yes**, your tethered Nura Linux session already runs with full root privileges in RAM and gives you direct access to kernel logs, hardware registers, and the bootloader-populated Device Tree—though Android's own runtime RAM was wiped when the phone rebooted into Fastboot.
+
+To diagnose and fix the black screen on your Nokia 2.1 (`MSM8917`), inspect the hardware parameters the Nokia bootloader left in RAM and compare them against your active kernel's display driver over USB SSH (`ssh user@172.16.42.1`):
+
+### 1. Read the Exact LCD Panel ID Passed into RAM by the Bootloader
+
+Before handing control to your tethered `boot.img`, Nokia's bootloader (`lk`) detects the physical LCD panel hardware and writes its exact driver name into the kernel command line in RAM. Run this inside your Nura Linux SSH session:
+
+```bash
+cat /proc/cmdline | tr ' ' '\n' | grep -E "mdss|panel|dsi|lcd"
+
+```
+
+*Verification:* Look for a line formatted like `mdss_mdp.panel=1:dsi:0:qcom,mdss_dsi_...`—the identifier after `mdss_dsi_` tells you the exact physical display controller and panel supplier installed in your unit.
+
+### 2. Check Live Kernel Display & Backlight Errors (`dmesg`)
+
+Inspect the kernel ring buffer in RAM to see whether the display driver failed to probe, hit a regulator/GPIO error, or simply booted with the backlight set to `0`:
+
+```bash
+doas dmesg | grep -iE "drm|dsi|panel|mdss|mdp|backlight|regulator|fb0"
+
+```
+
+Next, check if any framebuffer or backlight sysfs interfaces were created, and force the backlight to maximum brightness if present:
+
+```bash
+ls -l /dev/fb* /sys/class/drm/ /sys/class/backlight/
+cat /sys/class/backlight/*/max_brightness 2>/dev/null | doas tee /sys/class/backlight/*/brightness
+
+```
+
+*Verification:* Either `dmesg` prints explicit probe errors (such as `panel not found` or missing regulator/reset GPIOs), or forcing `brightness` immediately lights up the screen.
+
+### 3. Verify the Device Tree Blob (`.dtb`) Currently Loaded in RAM
+
+Confirm which board configuration your tethered `boot.img` actually loaded into RAM and check whether a DSI panel node is enabled inside it:
+
+```bash
+cat /sys/firmware/devicetree/base/model && echo ""
+ls -la /sys/firmware/devicetree/base/soc*/mdss*/dsi*/ 2>/dev/null
+
+```
+
+*Verification:* The first command outputs the board string your kernel booted with (for example, a generic `Qualcomm Technologies, Inc. MSM8917` board rather than a Nokia `e2m`-specific DTB).
+
+### 4. Extract the Stock Panel Init Sequence from Internal Flash (Read-Only)
+
+If `dmesg` confirms your tethered kernel lacks the initialization commands for your Nokia 2.1's panel, you can safely dump the stock `boot` partition from internal eMMC into RAM (`/tmp`) without modifying Android, then pull it to your PC:
+
+```bash
+ls -l /dev/disk/by-partlabel/ | grep -iE "boot|dtbo"
+doas dd if=/dev/disk/by-partlabel/boot of=/tmp/stock_boot.img bs=4M
+
+```
+
+On your **PC**, copy the dumped image over USB:
+
+```bash
+scp user@172.16.42.1:/tmp/stock_boot.img ./
+
+```
+
+*(On your PC, you can unpack `stock_boot.img`, decompile its `.dtb` with `dtc -I dtb -O dts`, and feed the `qcom,mdss-dsi-on-command` hex sequence and reset GPIOs into `linux-mdss-dsi-panel-driver-generator` to build a working postmarketOS/Nura panel driver.)*
+*Verification:* `stock_boot.img` downloads to your PC (typically 16–64 MB) and running `file stock_boot.img` identifies it as an `Android bootimg`.
+
+**Important hardware warning:** Although raw physical memory is sometimes exposed via `/dev/mem`, **do not dump or read arbitrary `/dev/mem` addresses** on a Snapdragon `MSM8917`. Reading unclocked peripheral register regions on Qualcomm SoCs triggers an immediate hardware bus fault (`SError`) and freezes the device. Stick to `/proc/cmdline`, `/sys/firmware/devicetree/base`, and `dmesg`.

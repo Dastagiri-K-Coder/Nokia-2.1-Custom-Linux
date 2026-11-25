@@ -113,6 +113,13 @@ if [ -n "$MOD_DIR" ]; then
     proot -q qemu-aarch64 -r "$ROOTFS" -0 /sbin/depmod -a "$(basename "$MOD_DIR")" 2>/dev/null || true
 fi
 
+# Ensure USB gadget modules are configured for initramfs
+if [ -f "$ROOTFS/usr/lib/modules/initramfs.load" ]; then
+    for mod in libcomposite usb_f_ncm usb_f_rndis usb_f_mass_storage; do
+        grep -qxF "$mod" "$ROOTFS/usr/lib/modules/initramfs.load" || echo "$mod" >> "$ROOTFS/usr/lib/modules/initramfs.load"
+    done
+fi
+
 # extlinux.conf for lk2nd autoboot
 cat << EOF > "$ROOTFS/boot/extlinux/extlinux.conf"
 timeout 30
@@ -123,7 +130,7 @@ label nura-linux
     linux /boot/vmlinuz
     initrd /boot/initramfs
     fdt /boot/dtbs/qcom/msm8917-nokia-e2m.dtb
-    append console=ttyMSM0,115200 console=tty0 root=/dev/mmcblk0p27 rootwait rw quiet
+    append console=ttyMSM0,115200 console=tty0 lk2nd.pass-simplefb clk_ignore_unused pd_ignore_unused module_blacklist=msm root=/dev/mmcblk0p27 rootwait rw quiet
 EOF
 
 echo "[5/6] Generating ext4 rootfs image..."
@@ -141,14 +148,14 @@ DTB_BIN="$ROOTFS/boot/dtbs/qcom/msm8917-nokia-e2m.dtb"
 if [ -f "$KERNEL_BIN" ] && [ -f "$INITRAMFS_BIN" ]; then
     cat "$KERNEL_BIN" "$DTB_BIN" > /tmp/kernel-dtb
     cat << EOF > /tmp/bootimg.cfg
-bootsize = 0x1000000
+bootsize = 0x2000000
 pagesize = 2048
 kerneladdr = 0x80008000
 ramdiskaddr = 0x81000000
 secondaddr = 0x80f00000
 tagsaddr = 0x80000100
 name = Nura-E2M
-cmdline = console=ttyMSM0,115200 console=tty0 rootwait rw
+cmdline = console=ttyMSM0,115200 console=tty0 lk2nd.pass-simplefb clk_ignore_unused pd_ignore_unused pmos.stowaway module_blacklist=msm rootwait rw
 EOF
     abootimg --create "$BOOT_IMG" -f /tmp/bootimg.cfg -k /tmp/kernel-dtb -r "$INITRAMFS_BIN" || true
 fi

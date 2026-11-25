@@ -32,3 +32,9 @@ __pycache__/
 *~
 *.log
 .DS_Store
+
+# User camera photos & screenshots in workspace root
+/*.jpg
+/*.jpeg
+/*.png
+photo_*

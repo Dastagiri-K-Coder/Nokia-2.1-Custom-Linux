@@ -14,6 +14,7 @@
 	compatible = "nokia,e2m";
 	lk2nd,match-device = "E2M", "dynamo2", "Dynamo_00EEA";
 	lk2nd,dtb-files = "msm8917-nokia-e2m";
+	lk2nd,pass-simplefb;
 
 	lk2nd,match-panel;
 	panel {
