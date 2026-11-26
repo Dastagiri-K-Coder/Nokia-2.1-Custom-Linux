@@ -10,11 +10,14 @@ Mainline Linux kernel port, secondary bootloader (`lk2nd`), and postmarketOS / N
 | :--- | :--- |
 | **SoC** | Qualcomm Snapdragon 425 (MSM8917) Quad-Core ARM Cortex-A53 @ 1.4 GHz |
 | **GPU** | Qualcomm Adreno 308 |
-| **RAM** | 1 GB LPDDR3 |
-| **Internal Storage** | 8 GB eMMC (`mmc0` / `7824900.mmc`) |
-| **External Storage** | MicroSD slot (`mmc1` / `7864900.mmc`) |
-| **Display Panel** | Truly OTM1290A 720×1280 24bpp MIPI DSI Video Mode (`cont-splash@90001000`) |
-| **Touchscreen** | FocalTech FT5x06 (`ft5346i`) on I2C-0 (`0x38`) |
+| **RAM** | 1 GB LPDDR3 (`950.3 MiB` usable + `1024 MiB` ZRAM swap) |
+| **Internal Storage** | 8 GB eMMC (`mmc0` / `7824900.mmc` — HS200, `mmcblk0p1`–`p63`) |
+| **External Storage** | MicroSD slot (`mmc1` / `7864900.mmc` — `mmcblk1p1`, `pmOS_root`) |
+| **Display Panel** | Truly OTM1290A 720×1280 24bpp MIPI DSI Video Mode (`simpledrm` @ `0x90001000`) |
+| **Touchscreen** | FocalTech FT5x06 (`ft5426`) on `blsp1_i2c3` (`0x38`) |
+| **Wireless** | Qualcomm WCN3620 (`wcnss` + `wcn36xx` Wi-Fi `wlan0` / `btqcomsmd` Bluetooth) |
+| **Console UART** | `blsp1_uart2` (`78b0000.serial` / `ttyMSM0`, `115200`) |
+| **USB Networking** | ChipIdea `ci_hdrc.0` (`usb0` @ `172.16.42.1`, SSH `user@172.16.42.1` / `147147`) |
 | **PMIC** | Qualcomm PM8937 + PMI8940 |
 
 ---
@@ -72,5 +75,7 @@ dtc -I dts -O dtb -o nura-build/rootfs/boot/msm8917-nokia-e2m.dtb /tmp/msm8917-n
 
 ### 3. Tether-Boot Mainline Linux (Safe RAM Boot)
 ```bash
-fastboot boot nura-build/output/boot.img
+./tether-boot.sh
+# Connect over USB SSH once booted:
+ssh user@172.16.42.1   # password: 147147
 ```

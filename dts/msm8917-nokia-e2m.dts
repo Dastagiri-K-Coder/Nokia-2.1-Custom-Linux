@@ -23,7 +23,7 @@
 	aliases {
 		mmc0 = &sdhc_1;
 		mmc1 = &sdhc_2;
-		serial0 = &blsp1_uart1;
+		serial0 = &blsp1_uart2;
 	};
 
 	chosen {
@@ -81,6 +81,15 @@
 	usb_vbus: extcon-usb-dummy {
 		compatible = "linux,extcon-usb-dummy";
 	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-min-microvolt = <3700000>;
+		regulator-max-microvolt = <3700000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
 };
 
 &blsp1_i2c3 {
@@ -92,9 +101,15 @@
 		interrupt-parent = <&tlmm>;
 		interrupts = <65 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
+		vcc-supply = <&pm8937_l10>;
+		iovcc-supply = <&pm8937_l6>;
 		touchscreen-size-x = <720>;
 		touchscreen-size-y = <1280>;
 	};
+};
+
+&blsp1_uart2 {
+	status = "okay";
 };
 
 &gpu {
@@ -156,6 +171,18 @@
 	regulators-0 {
 		compatible = "qcom,rpm-pm8937-regulators";
 
+		vdd_s1-supply = <&vph_pwr>;
+		vdd_s2-supply = <&vph_pwr>;
+		vdd_s3-supply = <&vph_pwr>;
+		vdd_s4-supply = <&vph_pwr>;
+
+		vdd_l1_l19-supply = <&pm8937_s3>;
+		vdd_l2_l23-supply = <&pm8937_s3>;
+		vdd_l3-supply = <&pm8937_s3>;
+		vdd_l4_l5_l6_l7_l16-supply = <&pm8937_s4>;
+		vdd_l8_l11_l12_l17_l22-supply = <&vph_pwr>;
+		vdd_l9_l10_l13_l14_l15_l18-supply = <&vph_pwr>;
+
 		pm8937_s1: s1 {
 			regulator-min-microvolt = <1000000>;
 			regulator-max-microvolt = <1225000>;
@@ -209,6 +236,8 @@
 		pm8937_l11: l11 {
 			regulator-min-microvolt = <2950000>;
 			regulator-max-microvolt = <2950000>;
+			regulator-allow-set-load;
+			regulator-system-load = <200000>;
 		};
 
 		pm8937_l12: l12 {
@@ -262,17 +291,29 @@
 	vmmc-supply = <&pm8937_l8>;
 	vqmmc-supply = <&pm8937_l5>;
 	/delete-property/ mmc-hs400-1_8v;
+	mmc-hs200-1_8v;
+	mmc-ddr-1_8v;
+	pinctrl-0 = <&sdc1_default>;
+	pinctrl-1 = <&sdc1_sleep>;
+	pinctrl-names = "default", "sleep";
+	power-domains = <&rpmpd RPMPD_VDDCX>;
+	no-sdio;
+	no-sd;
 	status = "okay";
 };
 
 &sdhc_2 {
-	cd-gpios = <&tlmm 67 GPIO_ACTIVE_HIGH>;
+	cd-gpios = <&tlmm 67 GPIO_ACTIVE_LOW>;
 	vmmc-supply = <&pm8937_l11>;
 	vqmmc-supply = <&pm8937_l12>;
 	pinctrl-0 = <&sdc2_default &sdc2_cd_default>;
 	pinctrl-1 = <&sdc2_sleep &sdc2_cd_default>;
 	pinctrl-names = "default", "sleep";
 	status = "okay";
+};
+
+&sleep_clk {
+	clock-frequency = <32768>;
 };
 
 &tlmm {
@@ -302,4 +343,33 @@
 	vdda1p8-supply = <&pm8937_l7>;
 	vdda3p3-supply = <&pm8937_l13>;
 	status = "okay";
+};
+
+&venus {
+	status = "okay";
+};
+
+&venus_mem {
+	status = "okay";
+};
+
+&wcnss {
+	vddpx-supply = <&pm8937_l5>;
+	status = "okay";
+};
+
+&wcnss_iris {
+	compatible = "qcom,wcn3620";
+	vddxo-supply = <&pm8937_l7>;
+	vddrfa-supply = <&pm8937_l19>;
+	vddpa-supply = <&pm8937_l9>;
+	vdddig-supply = <&pm8937_l5>;
+};
+
+&wcnss_mem {
+	status = "okay";
+};
+
+&xo_board {
+	clock-frequency = <19200000>;
 };
