@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=rf-phosh
+Comment=Fast low-RAM portrait file manager for Alpine and Phosh
+Exec=rf-phosh %U
+Icon=org.rfphosh.FileManager
+Terminal=false
+Type=Application
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;application/zip;application/x-rar;application/x-7z-compressed;application/x-tar;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

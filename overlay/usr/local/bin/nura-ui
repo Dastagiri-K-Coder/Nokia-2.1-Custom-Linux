@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+if [ "$(id -u)" -eq 0 ]; then
+    exec /usr/local/bin/nura-mode-ctl ui
+else
+    exec sudo /usr/local/bin/nura-mode-ctl ui
+fi

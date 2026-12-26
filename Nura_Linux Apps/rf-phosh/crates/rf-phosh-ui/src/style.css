@@ -1,0 +1,33 @@
+.rf-row {
+    padding: 6px 10px;
+    min-height: 44px;
+}
+
+.rf-row-compact {
+    padding: 3px 8px;
+    min-height: 36px;
+}
+
+.rf-tag-dot {
+    min-width: 10px;
+    min-height: 10px;
+    border-radius: 5px;
+    margin-right: 4px;
+}
+
+.tag-red { background-color: #e01b24; }
+.tag-orange { background-color: #ff7800; }
+.tag-yellow { background-color: #f6d32d; }
+.tag-green { background-color: #33d17a; }
+.tag-blue { background-color: #3584e4; }
+.tag-purple { background-color: #9141ac; }
+
+.rf-bottom-bar {
+    padding: 4px 6px;
+    border-top: 1px solid alpha(currentColor, 0.12);
+}
+
+.rf-pane-header {
+    padding: 4px 8px;
+    border-bottom: 1px solid alpha(currentColor, 0.10);
+}

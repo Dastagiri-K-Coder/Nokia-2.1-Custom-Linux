@@ -2,7 +2,8 @@ import os
 import glob
 import fdt
 
-dtb_files = sorted(glob.glob('/home/Shaba/Projects/Nokia/stock/dtbs/*E2M*.dtb'))
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+dtb_files = sorted(glob.glob(os.path.join(ROOT_DIR, 'stock', 'dtbs', '*E2M*.dtb')))
 print(f"Found {len(dtb_files)} E2M DTB files.")
 
 for dtb_path in dtb_files:

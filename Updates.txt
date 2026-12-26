@@ -1,0 +1,344 @@
+There is an important discovery: your latest commit improves storage, USB networking, Wi-Fi and rootfs boot, but it does not yet implement battery support. The missing battery functionality is not simply an Alpine Linux package problem. It needs correct Qualcomm PMIC hardware configuration in the device tree and matching kernel drivers.
+
+### 1\. Latest repository update
+
+Latest commit located
+
+Title: `fix(e2m): resolve eMMC/USB clocks, wcnss WiFi, rootfs boot & consoleblank`
+
+The update modifies these important project files:
+
+| File                                    | Purpose                          |
+| --------------------------------------- | -------------------------------- |
+| msm8917-nokia-e2m.dts                   | Hardware configuration           |
+| build-nura-rootfs.sh                    | Linux root filesystem generation |
+| README.md                               | Hardware status and instructions |
+| Nokia_NuraLinux_DeepAnalysis.md         | Debugging analysis               |
+| Current Project Repo Structure Guide.md | Project architecture             |
+
+I also compared the latest device-tree changes with your actual terminal output.
+
+Your current boot is consistent with several improvements documented in that commit:
+
+* eMMC is detected with all 63 partitions.
+
+* USB networking works.
+
+* Root filesystem is mounted from the SD card.
+
+* WCNSS Wi-Fi driver is registered.
+
+* Display is working through simpledrm.
+
+* Four CPU cores and thermal sensors are exposed.
+
+### 2\. First major problem: Battery support
+
+Not implemented in active board DTS
+
+I inspected:
+
+`linux/arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts`
+
+Your device-tree currently includes:
+
+```dts
+#include "msm8917.dtsi"
+#include "pm8937.dtsi"
+#include "pmi8950.dtsi"
+```
+
+It also configures PM8937 voltage regulators and their supply relationships.
+
+However, the Nokia-specific DTS does not enable the charger and fuel-gauge nodes.
+
+I found something particularly important in your repository's `Granular Task.md`:
+
+It already specifies the intended battery configuration:
+
+```dts
+&pmi8940_charger {
+    status = "okay";
+};
+
+&pmi8940_fg {
+    status = "okay";
+};
+```
+
+And identifies these as the battery enablement tasks.
+
+There is a mismatch to resolve: the task document expects PMI8940 nodes, while your active DTS includes `pmi8950.dtsi`. We must verify the actual stock Nokia device tree and the upstream compatible drivers before adding these references. We should not blindly copy the two nodes.
+
+### 3\. Battery fix: What the source code actually tells us
+
+I investigated the stock device tree rather than relying only on the development notes.
+
+The stock Nokia device tree identifies:
+
+```dts
+qcom,pmic-id = <0x10019 0x20040 0x0 0x0>;
+```
+
+This identifies the PMIC combination as:
+
+* PM8937
+
+* PMI8940
+
+It also contains two important Qualcomm power-management blocks:
+
+```dts
+compatible = "qcom,qpnp-smbcharger";
+```
+
+```dts
+compatible = "qcom,qpnp-fg";
+```
+
+The second block is the fuel gauge, responsible for battery state-of-charge calculations.
+
+There is also battery calibration information in the stock device tree:
+
+| Battery profile | Nominal capacity |
+| --------------- | ---------------- |
+| FIH HE338COS    | 4100 mAh         |
+| FIH HE341LISHEN | 4000 mAh         |
+
+These profiles have different battery identification resistances and calibration data.
+
+Mainline compatibility gap identified
+
+I checked the actual driver match tables in your kernel repository.
+
+The existing mainline charger driver supports:
+
+```c
+qcom,pmi8950-smbchg
+qcom,pmi8994-smbchg
+qcom,pmi8996-smbchg
+```
+
+The fuel-gauge driver supports:
+
+```c
+qcom,pmi8994-fg
+qcom,pmi8996-fg
+```
+
+Neither driver explicitly lists PMI8940.
+
+Furthermore, your kernel configuration currently does not enable:
+
+```text
+CONFIG_CHARGER_QCOM_SMBCHG
+CONFIG_BATTERY_PMI8994_FG
+```
+
+This is why simply enabling the two nodes from `Granular Task.md` is not a complete solution.
+
+Recommended battery implementation:
+
+* Verify PMI8940 register compatibility with the existing mainline PMI8950/PMI8994 drivers.
+
+* Identify whether the existing driver can safely support this PMIC.
+
+* If compatible, add the correct device-tree bindings and driver match.
+
+* If incompatible, port the necessary PMI8940 support from the Qualcomm implementation.
+
+* Preserve both stock battery profiles and battery-ID detection.
+
+* Enable the required kernel configuration options.
+
+* Verify battery voltage, temperature, capacity, charging and USB power detection.
+
+Useful source files:
+
+* [Qualcomm SMB charger driver](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/drivers/power/supply/qcom-smbchg.c?utm_source=chatgpt.com)
+
+* [PMI8994 fuel-gauge driver](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/drivers/power/supply/pmi8994_fg.c?utm_source=chatgpt.com)
+
+* [Current PMI8950 device-tree definitions](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/arch/arm64/boot/dts/qcom/pmi8950.dtsi?utm_source=chatgpt.com)
+
+* [Original Nokia stock device tree](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/stock/dtbs/msm8917-e2m-mp.dts?utm_source=chatgpt.com)
+
+### 4\. Other missing functionality: Root causes and fixes
+
+I found several additional issues in the current source.
+
+A. Adreno 308 GPU
+
+Acceleration not enabled
+
+Your board DTS already contains:
+
+```dts
+&gpu {
+    status = "okay";
+};
+```
+
+However, your build script still contains:
+
+```text
+module_blacklist=msm
+```
+
+This blacklists the mainline MSM DRM GPU driver.
+
+Your current `/dev/dri/card0` is `simpledrm`, not proof of Adreno acceleration.
+
+Also, an empty `/sys/class/kgsl/` is not itself a problem: mainline Linux uses DRM/Freedreno rather than Android's KGSL interface.
+
+Fix plan:
+
+* Investigate `CONFIG_DRM_MSM`.
+
+* Check Adreno 308 firmware availability.
+
+* Verify GPU IOMMU and power-domain configuration.
+
+* Test DRM MSM without sacrificing the working framebuffer.
+
+* Eventually verify `/dev/dri/renderD128`.
+
+[MSM DRM kernel configuration](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/drivers/gpu/drm/msm/Kconfig?utm_source=chatgpt.com)
+
+B. Audio – WCD codec
+
+No ALSA soundcard
+
+Your kernel configuration already includes:
+
+```text
+CONFIG_SND_SOC_MSM8916_WCD_ANALOG=m
+CONFIG_SND_SOC_MSM8916_WCD_DIGITAL=m
+CONFIG_QCOM_APR=m
+```
+
+But the active Nokia DTS has no audio or sound-card configuration.
+
+The SoC device tree also contains an APR audio subsystem that is disabled by default.
+
+Fix plan:
+
+* Enable and configure the appropriate ADSP/remoteproc and APR interfaces.
+
+* Add the correct WCD analog and digital codec configuration.
+
+* Identify the actual audio routing and amplifier.
+
+* Extract the required ADSP firmware from stock Android.
+
+* Add ALSA UCM profiles.
+
+[Qualcomm WCD codec definitions](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/arch/arm64/boot/dts/qcom/pm8937.dtsi?utm_source=chatgpt.com)
+
+C. Camera subsystem
+
+Partially exposed
+
+Your kernel has:
+
+```text
+CONFIG_VIDEO_QCOM_CAMSS=m
+```
+
+And the current device exposes:
+
+```text
+/dev/video0
+/dev/video1
+```
+
+But the active Nokia DTS has no camera sensor or CCI configuration.
+
+The stock DTS contains camera-related hardware configuration that needs to be translated into mainline Linux bindings.
+
+Fix plan:
+
+* Identify front and rear camera sensors.
+
+* Recover I2C/CCI addresses and GPIO assignments.
+
+* Configure camera clocks and regulators.
+
+* Enable the appropriate CAMSS pipeline.
+
+* Verify actual image capture rather than just V4L2 device registration.
+
+[MSM8917 SoC camera and multimedia definitions](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/arch/arm64/boot/dts/qcom/msm8917.dtsi?utm_source=chatgpt.com)
+
+D. Wi-Fi and Bluetooth
+
+Driver registered, runtime needs verification
+
+The latest DTS configures WCNSS, WCN3620 and their voltage supplies.
+
+Your terminal confirms the `wcn36xx` driver is registered.
+
+But `wlan0` currently reports `state DOWN`.
+
+Fix plan:
+
+* Verify WCNSS firmware loading.
+
+* Check RFKill state.
+
+* Verify WLAN interface activation.
+
+* Test Bluetooth controller initialization and scanning.
+
+[Current Nokia wireless DTS configuration](https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/blob/main/linux/arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts?utm_source=chatgpt.com)
+
+E. Battery and charging
+
+Highest priority
+
+The active board configuration does not enable the required battery devices, and mainline driver compatibility remains unresolved.
+
+This should be addressed before attempting normal standalone operation.
+
+### 5\. Overall development priority
+
+I recommend the following implementation order:
+
+| Priority | Subsystem          | Required work                               |
+| -------- | ------------------ | ------------------------------------------- |
+| 1        | Battery / charging | PMI8940 driver compatibility and DTS        |
+| 2        | GPU                | Freedreno firmware, MSM DRM and render node |
+| 3        | Audio              | ADSP, WCD codec and sound card              |
+| 4        | Wi-Fi / Bluetooth  | Firmware and runtime initialization         |
+| 5        | Camera             | Sensor identification and CAMSS             |
+| 6        | Power management   | Suspend, charging, battery reporting        |
+| 7        | USB OTG            | Host-mode and peripheral-mode verification  |
+
+
+### Proposed next development milestone
+
+Nokia 2.1 · MSM8917 · Nura Linux
+
+* PMI8940 battery support
+
+    Correct PMIC identification, driver compatibility, battery profiles and charger integration.
+
+* Adreno GPU acceleration
+
+    Remove the temporary GPU blacklist only in a controlled test image; validate firmware and DRM.
+
+* Qualcomm audio support
+
+    ADSP firmware, WCD codec, machine driver and ALSA UCM.
+
+* Camera support
+
+    Stock DTB extraction and mainline camera sensor configuration.
+
+* Rootfs integration
+
+    Include the required kernel modules, firmware and startup configuration.
+
+Important: I have inspected the repository and identified the source-level gaps, but I have not changed or pushed any files. We should not flash an experimental battery DTS until the PMI8940 hardware compatibility is established.
+
+

@@ -11,6 +11,7 @@
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/kernel.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
 #include <linux/soc/qcom/mdt_loader.h>
@@ -26,6 +27,11 @@ MODULE_PARM_DESC(address_space_size, "Override for size of processes private GPU
 module_param(address_space_size, ullong, 0600);
 
 static bool zap_available = true;
+
+static void adreno_del_device_link(void *link)
+{
+	device_link_del(link);
+}
 
 static int zap_shader_load_mdt(struct msm_gpu *gpu, const char *fwname,
 		u32 pasid)
@@ -1218,6 +1224,54 @@ int adreno_gpu_init(struct drm_device *drm, struct platform_device *pdev,
 			devm_pm_opp_set_clkname(dev, "core_clk");
 		} else
 			devm_pm_opp_set_clkname(dev, "core");
+
+		if (!dev->pm_domain) {
+			static const char * const pd_names[] = { "gx", "cx" };
+			struct dev_pm_domain_attach_data pd_data = {
+				.pd_names = pd_names,
+				.num_pd_names = ARRAY_SIZE(pd_names),
+				.pd_flags = PD_FLAG_NO_DEV_LINK,
+			};
+			struct dev_pm_domain_list *pd_list = NULL;
+
+			ret = devm_pm_domain_attach_list(dev, &pd_data, &pd_list);
+			if (ret < 0 && ret != -EEXIST)
+				return ret;
+
+			if (ret > 0 && pd_list) {
+				struct device_link *gx_link;
+
+				gx_link = device_link_add(dev, pd_list->pd_devs[0],
+							  DL_FLAG_STATELESS |
+							  DL_FLAG_PM_RUNTIME);
+				if (!gx_link)
+					return -ENODEV;
+
+				ret = devm_add_action_or_reset(dev,
+							       adreno_del_device_link,
+							       gx_link);
+				if (ret)
+					return ret;
+
+				if (pd_list->num_pds > 1) {
+					struct device_node *opp_np __free(device_node) =
+						dev_pm_opp_of_get_opp_desc_node(dev);
+					struct device_node *child __free(device_node) =
+						opp_np ? of_get_next_available_child(opp_np, NULL) : NULL;
+
+					if (child && of_property_present(child, "required-opps")) {
+						struct dev_pm_opp_config opp_cfg = {
+							.required_dev = pd_list->pd_devs[1],
+							.required_dev_index = 0,
+						};
+
+						ret = devm_pm_opp_set_config(dev, &opp_cfg);
+						if (ret < 0)
+							return ret;
+					}
+				}
+			}
+		}
 	}
 
 	gpu_name = devm_kasprintf(dev, GFP_KERNEL, "%"ADRENO_CHIPID_FMT,

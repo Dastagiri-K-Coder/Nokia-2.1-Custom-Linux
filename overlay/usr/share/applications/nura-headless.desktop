@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Headless Mode
+Comment=Stop Phosh UI and keep SSH active
+Exec=/usr/local/bin/nura-headless
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Utility;
+X-Purism-FormFactor=Workstation;Mobile;

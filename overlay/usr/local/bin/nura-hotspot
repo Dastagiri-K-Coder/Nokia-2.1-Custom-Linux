@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+
+HOTSPOT_NAME="Hotspot"
+
+toast() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send -a "Nura Linux" -i network-wireless-hotspot "$1" "$2" 2>/dev/null || true
+}
+
+is_hotspot_active() {
+    nmcli -t -f NAME,TYPE con show --active 2>/dev/null | grep -qx "${HOTSPOT_NAME}:802-11-wireless"
+}
+
+disconnect_client_wifi() {
+    nmcli -t -f UUID,TYPE,DEVICE,NAME con show --active 2>/dev/null | while IFS=: read -r uuid type dev name; do
+        if [ "$type" = "802-11-wireless" ] && [ "$dev" = "wlan0" ] && [ "$name" != "$HOTSPOT_NAME" ]; then
+            nmcli con down uuid "$uuid" >/dev/null 2>&1 || true
+        fi
+    done
+    nmcli dev disconnect wlan0 >/dev/null 2>&1 || true
+}
+
+ensure_hotspot_profile() {
+    if ! nmcli -t -f NAME con show 2>/dev/null | grep -qx "$HOTSPOT_NAME"; then
+        nmcli con add type wifi ifname wlan0 con-name "$HOTSPOT_NAME" autoconnect no \
+            ssid "Nura-2.1" mode ap \
+            802-11-wireless.band bg 802-11-wireless.channel 6 \
+            802-11-wireless.cloned-mac-address preserve \
+            802-11-wireless-security.key-mgmt wpa-psk \
+            802-11-wireless-security.pmf disable \
+            802-11-wireless-security.psk "nura1234" \
+            ipv4.method shared ipv6.method ignore >/dev/null
+    fi
+}
+
+cmd="${1:-toggle}"
+if [ "$cmd" = "toggle" ]; then
+    if is_hotspot_active; then
+        cmd="off"
+    else
+        cmd="on"
+    fi
+fi
+
+case "$cmd" in
+    on)
+        nmcli radio wifi on >/dev/null 2>&1 || true
+        disconnect_client_wifi
+        ensure_hotspot_profile
+        nmcli con up "$HOTSPOT_NAME"
+        ssid=$(nmcli -g 802-11-wireless.ssid con show "$HOTSPOT_NAME" 2>/dev/null || echo "$HOTSPOT_NAME")
+        toast "Hotspot ON (Wi-Fi Client Off)" "SSID: $ssid\nGateway: 10.42.0.1"
+        ;;
+    off)
+        nmcli con down "$HOTSPOT_NAME" >/dev/null 2>&1 || true
+        toast "Hotspot OFF" "Client Wi-Fi mode restored on wlan0"
+        ;;
+    status)
+        if is_hotspot_active; then
+            echo "HOTSPOT_ACTIVE=1"
+        else
+            echo "HOTSPOT_ACTIVE=0"
+        fi
+        nmcli dev | grep -E "DEVICE|wlan0" || true
+        ;;
+    *)
+        echo "Usage: $0 {on|off|toggle|status}" >&2
+        exit 1
+        ;;
+esac

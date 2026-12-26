@@ -1,0 +1,18 @@
+[build]
+jobs = 2
+
+[target.aarch64-unknown-linux-musl]
+rustflags = [
+    "-C", "target-cpu=cortex-a53",
+    "-C", "link-arg=-Wl,--as-needed",
+    "-C", "link-arg=-Wl,-O1",
+    "-C", "link-arg=-Wl,--gc-sections",
+]
+
+[target.aarch64-alpine-linux-musl]
+rustflags = [
+    "-C", "target-cpu=cortex-a53",
+    "-C", "link-arg=-Wl,--as-needed",
+    "-C", "link-arg=-Wl,-O1",
+    "-C", "link-arg=-Wl,--gc-sections",
+]

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Adreno 308 GPU & Native DRM/MDSS Enablement Fragment for Nokia 2.1 (E2M)
+ * SoC: Qualcomm Snapdragon 425 (MSM8917) + PM8937 + PMI8940
+ * Upstream Base: msm89x7-mainline/linux (branch msm89x7/7.1.3)
+ *
+ * Integration Instructions:
+ * 1. In linux/arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts:
+ *    - Remove the temporary `framebuffer@90001000` simple-framebuffer node.
+ *    - Remove `lk2nd.pass-simplefb` from `/chosen/bootargs` (if present).
+ *    - Ensure your panel driver (`panel-nokia-e2m-otm1290a`) is built-in (=y).
+ *    - Add `#include "msm8917-nokia-e2m-adreno308.dtsi"` at the bottom of
+ *      msm8917-nokia-e2m.dts (or merge these nodes directly).
+ * 2. Do NOT add a `zap-shader` subnode: Adreno 308 (qcom,adreno-306.32) does
+ *    not use a zap-shader on mainline MSM8917.
+ * 3. Do NOT hardcode raw microvolt overrides for GPU rails: MSM8917 uses
+ *    factory-fused RPM voltage corners via `&rpmpd` (Retention=16, SVS=128,
+ *    Nominal=256, Turbo=384) defined in upstream `msm8917.dtsi`.
+ */
+
+/* Enable native MDSS + DSI0 pipeline (replaces simple-framebuffer) */
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+};
+
+/*
+ * Enable Adreno 308 GPU (qcom,adreno-306.32 @ 1c00000.gpu).
+ * Inherits verified `power-domains = <&gcc OXILI_GX_GDSC>`,
+ * `operating-points-v2` (RPM SMD corners up to 598 MHz), and
+ * `interconnects` DDR bandwidth paths from upstream `msm8917.dtsi`.
+ */
+&gpu {
+	status = "okay";
+};
+
+/*
+ * Enable SMD-RPM power-domain & interconnect controllers so competing
+ * peripherals (Wi-Fi, USB, CPU) cannot drop shared `vdd_cx` / `vdd_mx`
+ * rails or starve the DDR bus while the Adreno 308 is active.
+ */
+&rpmpd {
+	status = "okay";
+};
+
+/*
+ * OPTIONAL RAIL-SAG ISOLATION (Uncomment ONLY if dmesg/regulator_summary
+ * confirms a shared PM8937 regulator is being turned off by another driver):
+ *
+ * &pm8937_s2 {
+ *     regulator-always-on;
+ * };
+ */

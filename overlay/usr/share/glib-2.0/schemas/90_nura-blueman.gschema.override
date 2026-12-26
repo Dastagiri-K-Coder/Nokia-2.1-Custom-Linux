@@ -1,0 +1,3 @@
+[org.blueman.transfer]
+opp-accept=true
+shared-path='/home/user/Downloads'

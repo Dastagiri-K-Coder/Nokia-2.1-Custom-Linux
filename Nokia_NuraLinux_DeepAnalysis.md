@@ -1,5 +1,6 @@
 # 📱 Nokia 2.1 (E2M) — Nura Linux: Deep Analysis Report
 
+> **Historical Snapshot (`2026-11-26`):** This report documents the Archive Phase 3 resolution of eMMC, USB SSH, rootfs init, and `wcnss` registration. Subsequent milestones (**Target 1 Battery**, **Target 2 Adreno 308 GPU + full `msm` KMS**, and **Target 3 Audio**) are recorded in [Memory.md](./Memory.md) and [Implementation Plan.md](./Implementation%20Plan.md).  
 > **Device:** Nokia 2.1 (E2M / Dynamo2) · SoC: Qualcomm MSM8917 (Snapdragon 425) · 1 GB RAM · 8 GB eMMC  
 > **Target OS:** Nura Linux (PostmarketOS + Mainline Linux, msm89x7 kernel)  
 > **Status:** lk2nd ✅ · Display ✅ · Touch ✅ · **eMMC ✅ · USB SSH ✅ · WiFi/BT ✅**  
@@ -225,7 +226,7 @@ Your current cmdline has `root=/dev/mmcblk0p27`. This **must be verified**:
 ls -la /dev/block/bootdevice/by-name/ | grep system
 
 # Or mount system.img from your backup:
-sudo mount -o ro,loop /home/Shaba/Projects/Nokia/backup/system.img /tmp/sys_mnt
+sudo mount -o ro,loop /home/giri/Projects/Temp2/Nokia/backup/system.img /tmp/sys_mnt
 cat /tmp/sys_mnt/vendor/etc/fstab.qcom  # Shows correct partition paths
 sudo umount /tmp/sys_mnt
 ```
@@ -254,7 +255,7 @@ The stock Nokia DTB (from `backup/stock_boot_full.img`) contains ~708 KB of devi
 ### Method 1 (Best): Extract DTBs from `backup/stock_boot_full.img`
 
 ```bash
-cd /home/Shaba/Projects/Nokia
+cd /home/giri/Projects/Temp2/Nokia
 
 # Install tools
 sudo apt install device-tree-compiler abootimg

@@ -1,0 +1,18 @@
+[package]
+name = "rf-phosh-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rf-phosh"
+path = "src/main.rs"
+
+[dependencies]
+rf-core = { path = "../rf-core" }
+rf-archive = { path = "../rf-archive" }
+rf-ops = { path = "../rf-ops" }
+rf-index = { path = "../rf-index" }
+crossbeam-channel.workspace = true
+gtk4.workspace = true
+libadwaita.workspace = true

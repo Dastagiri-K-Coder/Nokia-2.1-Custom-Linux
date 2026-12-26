@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hotspot Toggle
+Comment=Switch single-radio wlan0 between Wi-Fi and AP Hotspot
+Exec=/usr/local/bin/nura-hotspot toggle
+Icon=network-wireless-hotspot
+Terminal=false
+Categories=Network;System;
+X-Purism-FormFactor=Workstation;Mobile;

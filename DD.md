@@ -1,4 +1,7 @@
 # Nokia 2.1 Linux Display Fix
+
+> **Historical Note (`2026-11-25`):** This diagnosis solved the initial `simpledrm` continuous-splash handoff (`module_blacklist=msm`). In **Target 2** (`2026-11-28`), `module_blacklist=msm` was removed and full `msm` DRM/KMS + Adreno 308 + `otm1290a` panel drivers were enabled and verified live. See [Memory.md](./Memory.md) for current display state.
+
 ## Prompt:
 https://github.com/shabababa143-lang/Nokia-2.1-Custom-Linux/tree/main 
 Analyze the Repo, I had Successfully designed lk2nd for nokia 2.1 a secondady bootloader

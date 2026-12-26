@@ -2,6 +2,8 @@
 # Power off Nokia 2.1 via lk2nd tether boot
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "[*] Waiting for device in Fastboot mode..."
 fastboot wait-for-device
 
@@ -10,7 +12,7 @@ echo "[*] Detected fastboot product: $PRODUCT"
 
 if [[ "$PRODUCT" == "E2M" ]]; then
     echo "[*] Booting lk2nd temporarily to execute poweroff..."
-    fastboot boot /home/Shaba/Projects/Nokia/nura-build/output/lk2nd.img
+    fastboot boot "$SCRIPT_DIR/nura-build/output/lk2nd.img"
     sleep 3
     echo "[*] Waiting for lk2nd fastboot..."
     fastboot wait-for-device

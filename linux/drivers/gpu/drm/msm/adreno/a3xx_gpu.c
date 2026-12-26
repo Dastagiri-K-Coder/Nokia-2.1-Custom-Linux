@@ -419,11 +419,22 @@ static bool a3xx_idle(struct msm_gpu *gpu)
 static irqreturn_t a3xx_irq(struct msm_gpu *gpu)
 {
 	uint32_t status;
+	uint32_t err_mask = A3XX_INT0_RBBM_AHB_ERROR |
+			    A3XX_INT0_RBBM_ATB_BUS_OVERFLOW |
+			    A3XX_INT0_CP_T0_PACKET_IN_IB |
+			    A3XX_INT0_CP_OPCODE_ERROR |
+			    A3XX_INT0_CP_RESERVED_BIT_ERROR |
+			    A3XX_INT0_CP_HW_FAULT |
+			    A3XX_INT0_CP_REG_PROTECT_FAULT |
+			    A3XX_INT0_CP_AHB_ERROR_HALT |
+			    A3XX_INT0_UCHE_OOB_ACCESS;
 
 	status = gpu_read(gpu, REG_A3XX_RBBM_INT_0_STATUS);
 	DBG("%s: %08x", gpu->name, status);
 
-	// TODO
+	if (status & err_mask)
+		DRM_DEV_ERROR_RATELIMITED(gpu->dev->dev,
+			"%s: GPU fault IRQ status=0x%08x\n", gpu->name, status);
 
 	gpu_write(gpu, REG_A3XX_RBBM_INT_CLEAR_CMD, status);
 

@@ -1,0 +1,15 @@
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/gnome/blobs-l.svg'
+picture-uri-dark='file:///usr/share/backgrounds/gnome/blobs-d.svg'
+
+[org.gnome.desktop.background:Phosh]
+picture-uri='file:///usr/share/backgrounds/gnome/blobs-l.svg'
+picture-uri-dark='file:///usr/share/backgrounds/gnome/blobs-d.svg'
+
+[org.gnome.desktop.screensaver]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/blobs-d.svg'
+
+[org.gnome.desktop.screensaver:Phosh]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/gnome/blobs-d.svg'

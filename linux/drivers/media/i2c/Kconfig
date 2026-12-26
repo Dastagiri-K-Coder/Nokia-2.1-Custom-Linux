@@ -110,6 +110,17 @@ config VIDEO_GC2145
 	  To compile this driver as a module, choose M here: the
 	  module will be called gc2145.
 
+config VIDEO_GC5025
+	tristate "Galaxycore GC5025 sensor support"
+	depends on I2C && VIDEO_DEV
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	select REGMAP_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Galaxycore
+	  GC5025 imaging sensor.
+
 config VIDEO_GC5035
 	tristate "Galaxycore GC5035 sensor support"
 	depends on I2C && VIDEO_DEV
@@ -803,6 +814,17 @@ config VIDEO_S5K3M5
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called s5k3m5.
+
+config VIDEO_S5K4H7
+	tristate "Samsung S5K4H7 sensor support"
+	depends on I2C && VIDEO_DEV
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	select REGMAP_I2C
+	help
+	  This is a V4L2 sensor driver for Samsung S5K4H7 8MP
+	  camera sensor.
 
 config VIDEO_S5K5BAF
 	tristate "Samsung S5K5BAF sensor support"

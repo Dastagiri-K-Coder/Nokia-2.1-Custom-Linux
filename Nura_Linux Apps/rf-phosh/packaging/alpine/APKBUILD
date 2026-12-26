@@ -1,0 +1,35 @@
+# Maintainer: rf-phosh contributors
+pkgname=rf-phosh
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Low-RAM portrait Rust file manager for Alpine Linux / Phosh (inspired by RustyFiles)"
+url="https://github.com/gelenmedya/rustyfiles"
+arch="aarch64 x86_64"
+license="MIT"
+depends="gtk4.0 libadwaita adwaita-icon-theme"
+makedepends="cargo rust pkgconf gtk4.0-dev libadwaita-dev musl-dev"
+options="net !check"
+source=""
+builddir="$startdir/../.."
+
+prepare() {
+	default_prepare
+	cargo fetch --locked --target="$CTARGET" 2>/dev/null || cargo fetch
+}
+
+build() {
+	export CARGO_PROFILE_RELEASE_LTO=true
+	export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+	cargo build --release --bin rf-phosh -j 2
+}
+
+package() {
+	install -Dm755 "$builddir/target/release/rf-phosh" \
+		"$pkgdir/usr/libexec/rf-phosh"
+	install -Dm755 "$builddir/packaging/alpine/rf-phosh-launcher.sh" \
+		"$pkgdir/usr/bin/rf-phosh"
+	install -Dm644 "$builddir/packaging/alpine/org.rfphosh.FileManager.desktop" \
+		"$pkgdir/usr/share/applications/org.rfphosh.FileManager.desktop"
+	install -Dm644 "$builddir/packaging/alpine/org.rfphosh.FileManager.svg" \
+		"$pkgdir/usr/share/icons/hicolor/scalable/apps/org.rfphosh.FileManager.svg"
+}

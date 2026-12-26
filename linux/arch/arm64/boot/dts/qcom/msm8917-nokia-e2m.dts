@@ -11,6 +11,7 @@
 #include "msm8917.dtsi"
 #include "pm8937.dtsi"
 #include "pmi8950.dtsi"
+#include "msm8937-qdsp6.dtsi"
 
 / {
 	model = "HMD Global Nokia 2.1 (e2m)";
@@ -24,6 +25,22 @@
 		mmc0 = &sdhc_1;
 		mmc1 = &sdhc_2;
 		serial0 = &blsp1_uart2;
+	};
+
+	/*
+	 * Stock Nokia E2M profiles (PMI8940):
+	 * - FIH HE338COS: 4100 mAh, 100 kOhm ID, max 4.4 V, float 4.35 V
+	 * - FIH HE341LISHEN: 4000 mAh, 200 kOhm ID, max 4.4 V, float 4.35 V
+	 * Start with conservative 4.35 V float and 1.0 A fast-charge ceiling.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion-polymer";
+		charge-full-design-microamp-hours = <4000000>;
+		constant-charge-current-max-microamp = <1000000>;
+		charge-term-current-microamp = <100000>;
+		voltage-min-design-microvolt = <3300000>;
+		voltage-max-design-microvolt = <4350000>;
 	};
 
 	chosen {
@@ -82,6 +99,32 @@
 		compatible = "linux,extcon-usb-dummy";
 	};
 
+	speaker_amp_left: audio-amplifier-left {
+		compatible = "awinic,aw8738";
+		mode-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		awinic,mode = <5>;
+		sound-name-prefix = "Speaker Amp Left";
+		pinctrl-0 = <&speaker_amp_left_default>;
+		pinctrl-names = "default";
+	};
+
+	speaker_amp_right: audio-amplifier-right {
+		compatible = "awinic,aw8738";
+		mode-gpios = <&tlmm 92 GPIO_ACTIVE_HIGH>;
+		awinic,mode = <5>;
+		sound-name-prefix = "Speaker Amp Right";
+		pinctrl-0 = <&speaker_amp_right_default>;
+		pinctrl-names = "default";
+	};
+
+	headphones_switch: audio-switch {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+		sound-name-prefix = "Headphones Switch";
+		pinctrl-0 = <&headphones_switch_default>;
+		pinctrl-names = "default";
+	};
+
 	vph_pwr: vph-pwr-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "vph_pwr";
@@ -90,6 +133,18 @@
 		regulator-always-on;
 		regulator-boot-on;
 	};
+};
+
+&adsp {
+	status = "okay";
+};
+
+&adsp_mem {
+	status = "okay";
+};
+
+&apr {
+	status = "okay";
 };
 
 &blsp1_i2c3 {
@@ -112,18 +167,141 @@
 	status = "okay";
 };
 
+&camss {
+	vdda-supply = <&pm8937_l2>;
+	status = "okay";
+
+	ports {
+		port@0 {
+			reg = <0>;
+			csiphy0_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&rear_cam_ep>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			csiphy1_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1>;
+				remote-endpoint = <&front_cam_ep>;
+			};
+		};
+	};
+};
+
+&cci {
+	pinctrl-0 = <&cci0_default>,
+		    <&cci1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&cci_i2c0 {
+	camera-sensor@10 {
+		compatible = "samsung,s5k4h7";
+		reg = <0x10>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+
+		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
+		vdig-gpios = <&tlmm 62 GPIO_ACTIVE_HIGH>;
+
+		avdd-supply = <&pm8937_l22>;
+		dvdd-supply = <&pm8937_l23>;
+		dovdd-supply = <&pm8937_l6>;
+
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			rear_cam_ep: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&csiphy0_ep>;
+				link-frequencies = /bits/ 64 <350000000>;
+			};
+		};
+	};
+};
+
+&cci_i2c1 {
+	camera-sensor@37 {
+		compatible = "galaxycore,gc5025";
+		reg = <0x37>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
+
+		pinctrl-0 = <&cam_sensor_front_default>, <&camss_mclk2_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 39 GPIO_ACTIVE_LOW>;
+		pwdn-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+
+		dovdd-supply = <&pm8937_l6>;
+		dvdd-supply = <&pm8937_l23>;
+		avdd-supply = <&pm8937_l22>;
+
+		orientation = <0>;
+		rotation = <90>;
+
+		port {
+			front_cam_ep: endpoint {
+				data-lanes = <0 1>;
+				remote-endpoint = <&csiphy1_ep>;
+				link-frequencies = /bits/ 64 <432000000>;
+			};
+		};
+	};
+};
+
 &gpu {
+	power-domains = <&gcc OXILI_GX_GDSC>, <&rpmpd RPMPD_VDDCX_VFL>;
+	power-domain-names = "gx", "cx";
+	status = "okay";
+};
+
+&gpu_opp_table {
+	/* Avoid GPLL0 rate walk via CLK_SET_RATE_PARENT on gfx3d_clk_src */
+	/delete-node/ opp-400000000;
+
+	opp-19200000 {
+		required-opps = <&rpmpd_opp_min_svs>;
+	};
+
+	opp-270000000 {
+		required-opps = <&rpmpd_opp_svs>;
+	};
+
+	opp-484800000 {
+		required-opps = <&rpmpd_opp_nom>;
+	};
+
+	opp-523200000 {
+		required-opps = <&rpmpd_opp_nom_plus>;
+	};
+
+	opp-598000000 {
+		required-opps = <&rpmpd_opp_turbo>;
+	};
+};
+
+&lpass_codec {
 	status = "okay";
 };
 
 &mdss {
-	status = "disabled";
+	status = "okay";
 };
 
 &mdss_dsi0 {
 	vdda-supply = <&pm8937_l2>;
 	vddio-supply = <&pm8937_l6>;
-	status = "disabled";
+	status = "okay";
 
 	panel: panel@0 {
 		compatible = "nokia,e2m-otm1290a", "nokia,e2m-panel", "lk2nd,panel";
@@ -134,6 +312,9 @@
 
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
 		backlight = <&pmi8950_wled>;
+
+		pinctrl-0 = <&panel_default>;
+		pinctrl-names = "default";
 
 		port {
 			panel_in: endpoint {
@@ -151,11 +332,22 @@
 &mdss_dsi0_phy {
 	vddio-supply = <&pm8937_l6>;
 	qcom,dsi-phy-regulator-ldo-mode;
-	status = "disabled";
+	status = "okay";
 };
 
 &pm8937_resin {
 	linux,code = <KEY_VOLUMEUP>;
+	status = "okay";
+};
+
+&pmi8950_fg {
+	monitored-battery = <&battery>;
+	power-supplies = <&pmi8950_smbcharger>;
+	status = "okay";
+};
+
+&pmi8950_smbcharger {
+	monitored-battery = <&battery>;
 	status = "okay";
 };
 
@@ -316,7 +508,54 @@
 	clock-frequency = <32768>;
 };
 
+&sound {
+	model = "nokia-e2m";
+	aux-devs = <&speaker_amp_left>, <&speaker_amp_right>, <&headphones_switch>;
+	widgets =
+		"Speaker", "Speakers",
+		"Headphone", "Headphones";
+	pin-switches = "Speakers", "Headphones";
+	audio-routing =
+		"Speakers", "Speaker Amp Left OUT",
+		"Speaker Amp Left IN", "HPH_L",
+		"Speakers", "Speaker Amp Right OUT",
+		"Speaker Amp Right IN", "HPH_R",
+		"Headphones", "Headphones Switch OUTL",
+		"Headphones", "Headphones Switch OUTR",
+		"Headphones Switch INL", "HPH_L",
+		"Headphones Switch INR", "HPH_R",
+		"AMIC1", "MIC BIAS External1",
+		"AMIC2", "MIC BIAS External2",
+		"AMIC3", "MIC BIAS External1",
+		"MM_DL1", "MultiMedia1 Playback",
+		"MM_DL3", "MultiMedia3 Playback",
+		"MM_DL4", "MultiMedia4 Playback",
+		"MultiMedia2 Capture", "MM_UL2";
+
+	status = "okay";
+};
+
 &tlmm {
+	cam_sensor_rear_default: cam-sensor-rear-default-state {
+		pins = "gpio35", "gpio36", "gpio62";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_sensor_front_default: cam-sensor-front-default-state {
+		pins = "gpio39", "gpio40";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	us_euro_sel_hog: us-euro-sel-hog {
+		gpio-hog;
+		gpios = <63 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
 	gpio_keys_default: gpio-keys-default-state {
 		pins = "gpio91";
 		function = "gpio";
@@ -324,8 +563,37 @@
 		bias-pull-up;
 	};
 
+	headphones_switch_default: headphones-switch-default-state {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	panel_default: panel-default-state {
+		pins = "gpio60", "gpio98";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
 	sdc2_cd_default: sdc2-cd-default-state {
 		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	speaker_amp_left_default: speaker-amp-left-default-state {
+		pins = "gpio93";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	speaker_amp_right_default: speaker-amp-right-default-state {
+		pins = "gpio92";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
@@ -350,6 +618,19 @@
 };
 
 &venus_mem {
+	status = "okay";
+};
+
+&wcd_codec {
+	qcom,hphl-jack-type-normally-open;
+	qcom,mbhc-vthreshold-high = <87 120 215 475 500>;
+	qcom,mbhc-vthreshold-low = <87 120 210 450 485>;
+	qcom,micbias1-ext-cap;
+	qcom,micbias2-ext-cap;
+
+	vdd-cdc-io-supply = <&pm8937_l5>;
+	vdd-cdc-tx-rx-cx-supply = <&pm8937_s4>;
+	vdd-micbias-supply = <&pm8937_l13>;
 	status = "okay";
 };
 

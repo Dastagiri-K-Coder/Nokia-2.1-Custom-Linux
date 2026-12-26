@@ -77,8 +77,12 @@ static int disable_clk(struct msm_gpu *gpu)
 	 * speed had to be non zero to avoid problems. On newer targets this
 	 * will be rounded down to zero anyway so it all works out.
 	 */
+	/*
+	 * Use 19.2 MHz (XO) instead of 27 MHz (rounded to 50 MHz on GPLL0) so
+	 * GFX3D CLK_SET_RATE_PARENT never walks shared GPLL0 children (sdcc1/sdcc2).
+	 */
 	if (gpu->core_clk)
-		dev_pm_opp_set_rate(&gpu->pdev->dev, 27000000);
+		dev_pm_opp_set_rate(&gpu->pdev->dev, 19200000);
 
 	if (gpu->rbbmtimer_clk)
 		clk_set_rate(gpu->rbbmtimer_clk, 0);

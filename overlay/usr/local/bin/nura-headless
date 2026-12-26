@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+IPS=$(ip -4 -o addr show 2>/dev/null | awk '$2 != "lo" {sub(/\/.*/, "", $4); printf "%s ", $4}')
+[ -n "$IPS" ] || IPS="172.16.42.1"
+
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "Nura Linux" -i utilities-terminal "Headless SSH Mode" \
+        "Stopping Phosh UI in 2s...\nSSH: user@$IPS\nRestore UI: nura-ui" 2>/dev/null || true
+fi
+
+sleep 2
+nohup setsid sudo -n /usr/local/bin/nura-mode-ctl headless </dev/null >/dev/null 2>&1 &
+exit 0

@@ -1,4 +1,5 @@
 # Nokia 2.1 Custom Linux .gitignore
+# Tracked project memory & fast-resume index: Memory.md (must remain tracked)
 
 # Stock backup folder (per explicit user instruction)
 backup/
@@ -39,3 +40,9 @@ __pycache__/
 /*.png
 photo_*
 Mass Storage Logs/
+
+# Rootfs builder cache binaries & Rust target artifacts
+nura-build/apk.static
+nura-build/initramfs
+nura-build/keys/
+Nura_Linux Apps/*/target/

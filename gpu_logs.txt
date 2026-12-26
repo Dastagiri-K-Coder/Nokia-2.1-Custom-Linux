@@ -1,0 +1,159 @@
+========================================================================
+Nokia 2.1 (E2M / MSM8917) — Adreno 308 GPU & DRM/KMS Verification Log
+Generated: 2026-11-28 (verified live on 172.16.42.1)
+========================================================================
+
+1. HOW THE GPU FILES WORK TOGETHER
+------------------------------------------------------------------------
+A. Device Tree Hardware Description:
+   - dts/msm8917-nokia-e2m.dts (synced identically to
+     linux/arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts)
+   - linux/arch/arm64/boot/dts/qcom/msm8917.dtsi
+     * Defines GPU node &gpu (1c00000.gpu, compatible qcom,adreno-306.32 /
+       qcom,adreno, OXILI_GX_GDSC power domain, gpu_iommu iommu group 1).
+     * Defines &gpu_opp_table operating points.
+     * In E2M DTS, &gpu has status = "okay" and &gpu_opp_table deletes
+       opp-400000000, leaving non-GPLL0 OPPs:
+         19200000  Hz (P_XO)
+         270000000 Hz (P_GPLL6 = 1080 MHz / 4)
+         484800000 Hz (P_GPLL3)
+         523200000 Hz (P_GPLL3)
+         598000000 Hz (P_GPLL3)
+
+B. Kernel DRM/MSM & Adreno Driver Stack (msm.ko.zst):
+   - linux/drivers/gpu/drm/msm/msm_drv.c
+     * Registers composite MSM DRM driver binding display (1a00000 mdss /
+       1a01000 display-controller DPU 0x100f0000 / 1a94000 dsi0 + otm1290a
+       panel) and GPU (1c00000.gpu) onto /dev/dri/card1 + /dev/dri/renderD128,
+       and removes simpledrm aperture upon bind.
+   - linux/drivers/gpu/drm/msm/adreno/adreno_device.c
+   - linux/drivers/gpu/drm/msm/adreno/adreno_gpu.c
+   - linux/drivers/gpu/drm/msm/adreno/a3xx_gpu.c
+     * Matches Adreno 308 hardware revision 308 (0x03000620), initializes
+       ringbuffer (IOVA 0x0000000001001000, size 32768), and requests
+       microcode firmware /usr/lib/firmware/qcom/a300_pm4.fw (9220 B) and
+       a300_pfp.fw (1156 B) (packaged by firmware-qcom-adreno-a300).
+   - linux/drivers/gpu/drm/msm/msm_gpu.c
+   - linux/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+     * Manages runtime PM clocks and devfreq governor scaling
+       (/sys/class/devfreq/1c00000.gpu).
+     * disable_clk() uses 19200000 Hz (P_XO) instead of 27000000 Hz (which
+       rounded up to 50 MHz on P_GPLL0).
+
+C. Clock Controller & Sibling Storage Fix:
+   - linux/drivers/clk/qcom/gcc-msm8917.c
+   - linux/drivers/clk/qcom/clk-alpha-pll.c
+   - linux/drivers/clk/qcom/clk-rcg2.c
+   - linux/drivers/clk/clk.c
+     * gpll0 measures 799999804 Hz via clk_alpha_pll_postdiv_ro_determine_rate.
+     * gfx3d_clk_src carries CLK_SET_RATE_PARENT; selecting any P_GPLL0 OPP
+       (50 MHz via 27 MHz or 400 MHz) caused clk_change_rate(gpll0) to walk
+       all gpll0 sibling children (sdcc1_apps_clk_src & sdcc2_apps_clk_src),
+       dropping sdcc1 below 200 MHz during runtime suspend and wedging
+       gcc_sdcc1_apps_clk (eMMC synchronous external abort).
+     * Eliminating P_GPLL0 GPU frequencies (19.2 MHz idle + deleting 400 MHz
+       OPP) keeps gpll0 untouched so sdcc1_apps_clk_src remains 199999951 Hz
+       and sdcc2_apps_clk_src remains 49999987 Hz across GPU probe/scaling.
+
+D. Build & ABI Matching:
+   - Rebuilt panel-nokia-e2m-otm1290a{,-hlt}.ko.zst and msm.ko.zst with
+     clang-19 (CONFIG_CFI=y, CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y,
+     CONFIG_SHADOW_CALL_STACK=y, CONFIG_DEBUG_INFO_BTF_MODULES=1 header layout
+     so .gnu.linkonce.this_module == 0x500 bytes, vermagic 7.1.3-msm89x7).
+   - Packaged via build-nura-rootfs.sh into nura-build/output/boot.img,
+     nura-build/output/nura-rootfs.img, and nura-build/output/SHA256SUMS.txt.
+
+========================================================================
+2. HOW VERIFICATION WAS PERFORMED
+========================================================================
+Step 1: Synced DTB and built ABI-matched msm.ko.zst; verified
+        `diff -u dts/msm8917-nokia-e2m.dts linux/arch/arm64/boot/dts/qcom/msm8917-nokia-e2m.dts`
+        and `(cd nura-build/output && sha256sum -c SHA256SUMS.txt)`.
+Step 2: Pushed updated DTB, modules, and clean modprobe/udev state to
+        SD rootfs (/), ran `depmod -a 7.1.3-msm89x7` + `sync`, rebooted
+        to bootloader, and cold tether-booted via `./tether-boot.sh`.
+Step 3: Confirmed fast boot (`SSH_READY at 10s`, no 120s udev hang).
+Step 4: Inspected loaded modules, `/usr/lib/firmware/qcom/a300_*`,
+        `/dev/dri/{card1,renderD128}`, `/sys/class/drm/card1-DSI-1`,
+        `/sys/class/graphics/fb0/blank`, `/sys/kernel/debug/clk/*`,
+        `/sys/kernel/debug/dri/1/gpu`, and `dmesg`.
+Step 5: Tested live devfreq scaling (`simple_ondemand` -> `performance`
+        cur=700000000 -> `simple_ondemand` cur=19200000) while checking
+        `sdcc1_apps_clk_src`, `sdcc2_apps_clk_src`, and direct reads on
+        `/dev/mmcblk0` (`dd iflag=direct`).
+
+========================================================================
+3. CAPTURED HARDWARE OUTPUT (LIVE NOKIA 2.1 - 172.16.42.1)
+========================================================================
+=== TIMESTAMP & KERNEL ===
+Thu Sep 10 10:51:44 UTC 2026
+Linux nokia-e2m 7.1.3-msm89x7 #2-postmarketOS SMP PREEMPT Tue Oct 13 00:56:07 UTC 2026 aarch64 Linux
+
+=== LOADED GPU/DRM/PANEL MODULES ===
+panel_nokia_e2m_otm1290a    12288  0
+panel_nokia_e2m_otm1290a_hlt    12288  0
+msm                  1114112  1
+ubwc_config            24576  1 msm
+drm_gpuvm              32768  1 msm
+mdt_loader             12288  3 qcom_wcnss_pil,msm,venus_core
+drm_exec               12288  2 msm,drm_gpuvm
+gpu_sched              49152  1 msm
+drm_display_helper     45056  1 msm
+cec                    45056  1 drm_display_helper
+
+=== GPU FIRMWARE FILES ===
+-rw-r--r--    1 root     root          1156 Apr 27 18:00 /usr/lib/firmware/qcom/a300_pfp.fw
+-rw-r--r--    1 root     root          9220 Apr 27 18:00 /usr/lib/firmware/qcom/a300_pm4.fw
+
+=== DRM DEVICE NODES & CONNECTORS ===
+crw-rw----    1 root     video      29,   0 Sep 10 10:45 /dev/fb0
+crw-rw----    1 root     video     226,   1 Sep 10 10:45 /dev/dri/card1
+crw-rw-rw-    1 root     video     226, 128 Sep 10 10:45 /dev/dri/renderD128
+card1-DSI-1: status=connected enabled=enabled modes=720x1280,
+fb0_blank=0 fb0_modes=U:720x1280p-0
+
+=== GPU DEVFREQ & CLOCKS ===
+governor=simple_ondemand
+available_frequencies=19200000 270000000 484800000 523200000 598000000
+cur_freq=19200000
+gpll0=799999804
+gpll3=700000000
+gpll6=1080000000
+sdcc1_apps_clk_src=199999951
+sdcc2_apps_clk_src=49999987
+gfx3d_clk_src=19200000
+
+Devfreq stress test result:
+- performance: cur=700000000, sdcc1=199999951, sdcc2=49999987
+- simple_ondemand restored: cur=19200000, sdcc1=199999951, sdcc2=49999987
+- `dd if=/dev/mmcblk0 of=/dev/null bs=1M count=2 iflag=direct`: 138.2MB/s (RC=0)
+
+=== GPU DEBUGFS (/sys/kernel/debug/dri/1/gpu) ===
+03000620 Status:
+revision: 308 (03000620)
+rbbm-status: 0x00000001
+ringbuffer:
+  - id: 0
+    iova: 0x0000000001001000
+    last-fence: 4294967040
+    retired-fence: 4294967040
+    rptr: 18
+    wptr: 18
+    size: 32768
+
+=== EMMC (MMC0) INTEGRITY UNDER ACTIVE GPU ===
+4+0 records in
+4+0 records out
+4194304 bytes (4.0MB) copied, 0.026374 seconds, 151.7MB/s
+DD_RC=0
+
+=== KEY DMESG LINES (ZERO STORAGE / CLOCK ERRORS) ===
+[    1.378648] platform 1c00000.gpu: Adding to iommu group 1
+[    1.388736] [drm] Initialized simpledrm 1.0.0 for 90001000.framebuffer on minor 0
+[   11.737919] msm_dpu 1a01000.display-controller: bound 1a94000.dsi (ops __SCT__tp_func_dpu_hw_ctl_trigger_start [msm])
+[   11.741433] msm_dpu 1a01000.display-controller: bound 1c00000.gpu (ops __SCT__tp_func_dpu_hw_ctl_trigger_start [msm])
+[   11.812809] [drm:dpu_kms_hw_init:1168] dpu hardware revision:0x100f0000
+[   11.830436] [drm] Initialized msm 1.13.0 for 1a01000.display-controller on minor 1
+[   11.831192] msm_dpu 1a01000.display-controller: [drm:adreno_request_fw [msm]] loaded a300_pm4.fw from legacy location
+[   11.831711] msm_dpu 1a01000.display-controller: [drm:adreno_request_fw [msm]] loaded a300_pfp.fw from legacy location
+[   12.138970] msm_dpu 1a01000.display-controller: [drm] fb0: msmdrmfb frame buffer device
